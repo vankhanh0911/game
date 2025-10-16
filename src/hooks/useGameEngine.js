@@ -2,9 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ITEM_TYPES, SCORE_TEMPLATE } from '../constants.js';
 import { BOX_HEIGHT, BOX_WIDTH, clamp, randomBetween } from '../utils.js';
 
+const GAME_DURATION_SECONDS = 30;
+const BASE_SPEED_GROWTH = 0.035;
+const SPEED_MULTIPLIER_MAX = 2.5;
+const SPAWN_INTERVAL_START = 900;
+const SPAWN_INTERVAL_END = 200;
+const SPAWN_ACCELERATION_EXPONENT = 1.65;
+const SPEED_ACCELERATION_EXPONENT = 1.4;
+
 export default function useGameEngine(gameRef, boxRef) {
   const [scores, setScores] = useState(() => ({ ...SCORE_TEMPLATE }));
   const [fallingCount, setFallingCount] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(GAME_DURATION_SECONDS);
+  const [isGameOver, setIsGameOver] = useState(false);
   const restartRef = useRef(null);
 
   useEffect(() => {
@@ -19,11 +29,15 @@ export default function useGameEngine(gameRef, boxRef) {
     let items = [];
     let animationId = null;
     let lastSpawn = 0;
-    let spawnInterval = 900;
+    let spawnInterval = SPAWN_INTERVAL_START;
     let lastTimestamp = performance.now();
     let isRunning = false;
     let boxX = 0;
     let fallen = 0;
+    let elapsedSeconds = 0;
+    let speedMultiplier = 1;
+    let lastReportedTime = GAME_DURATION_SECONDS;
+    let startTime = performance.now();
     const scoresRef = { ...SCORE_TEMPLATE };
 
     const getGameRect = () => gameEl.getBoundingClientRect();
@@ -83,6 +97,18 @@ export default function useGameEngine(gameRef, boxRef) {
       updateScores();
     };
 
+    const endGame = () => {
+      if (!isRunning) {
+        return;
+      }
+      isRunning = false;
+      setIsGameOver(true);
+      setTimeLeft(0);
+      if (animationId) {
+        cancelAnimationFrame(animationId);
+      }
+    };
+
     const tick = (timestamp) => {
       if (!isRunning) {
         return;
@@ -91,10 +117,35 @@ export default function useGameEngine(gameRef, boxRef) {
       const delta = timestamp - lastTimestamp;
       lastTimestamp = timestamp;
 
+      elapsedSeconds = (timestamp - startTime) / 1000;
+      const remaining = Math.max(0, GAME_DURATION_SECONDS - elapsedSeconds);
+      if (Math.abs(remaining - lastReportedTime) >= 0.05) {
+        lastReportedTime = remaining;
+        setTimeLeft(parseFloat(remaining.toFixed(1)));
+      }
+
+      if (remaining <= 0) {
+        endGame();
+        return;
+      }
+
+      const progress = clamp(elapsedSeconds / GAME_DURATION_SECONDS, 0, 1);
+      const speedRamp = Math.pow(progress, SPEED_ACCELERATION_EXPONENT);
+      speedMultiplier = clamp(
+        1 + speedRamp * BASE_SPEED_GROWTH * GAME_DURATION_SECONDS,
+        1,
+        SPEED_MULTIPLIER_MAX
+      );
+
+      const intervalRamp = Math.pow(progress, SPAWN_ACCELERATION_EXPONENT);
+      spawnInterval = Math.max(
+        SPAWN_INTERVAL_END,
+        SPAWN_INTERVAL_START - intervalRamp * (SPAWN_INTERVAL_START - SPAWN_INTERVAL_END)
+      );
+
       if (timestamp - lastSpawn > spawnInterval) {
         spawnItem();
         lastSpawn = timestamp;
-        spawnInterval = Math.max(320, spawnInterval - 6);
       }
 
       const rect = getGameRect();
@@ -104,7 +155,8 @@ export default function useGameEngine(gameRef, boxRef) {
 
       for (let i = items.length - 1; i >= 0; i -= 1) {
         const item = items[i];
-        item.y += (item.speed * delta) / 1000;
+        const adjustedSpeed = item.speed * speedMultiplier;
+        item.y += (adjustedSpeed * delta) / 1000;
         item.el.style.top = `${item.y}px`;
 
         if (
@@ -141,10 +193,16 @@ export default function useGameEngine(gameRef, boxRef) {
 
       fallen = 0;
       setFallingCount(0);
+      elapsedSeconds = 0;
+      speedMultiplier = 1;
+      lastReportedTime = GAME_DURATION_SECONDS;
+      startTime = performance.now();
+      lastTimestamp = startTime;
+      setTimeLeft(GAME_DURATION_SECONDS);
+      setIsGameOver(false);
 
-      spawnInterval = 900;
-      lastSpawn = 0;
-      lastTimestamp = performance.now();
+      spawnInterval = SPAWN_INTERVAL_START;
+      lastSpawn = startTime - spawnInterval;
       isRunning = true;
 
       const rect = getGameRect();
@@ -245,5 +303,5 @@ export default function useGameEngine(gameRef, boxRef) {
     }
   }, []);
 
-  return { scores, fallingCount, restart };
+  return { scores, fallingCount, timeLeft, restart, isGameOver };
 }

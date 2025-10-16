@@ -7,7 +7,13 @@ import GameArea from './GameArea.jsx';
 const App = () => {
   const gameRef = useRef(null);
   const boxRef = useRef(null);
-  const { scores, fallingCount, restart } = useGameEngine(gameRef, boxRef);
+  const {
+    scores,
+    fallingCount,
+    timeLeft,
+    restart,
+    isGameOver
+  } = useGameEngine(gameRef, boxRef);
 
   return (
     <>
@@ -18,7 +24,12 @@ const App = () => {
 
       <div className="game-wrapper">
         <Scoreboard scores={scores} />
-        <Controls fallingCount={fallingCount} onRestart={restart} />
+        <Controls
+          fallingCount={fallingCount}
+          timeLeft={timeLeft}
+          isGameOver={isGameOver}
+          onRestart={restart}
+        />
         <GameArea gameRef={gameRef} boxRef={boxRef} />
       </div>
     </>
